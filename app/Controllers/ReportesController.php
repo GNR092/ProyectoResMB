@@ -3539,7 +3539,7 @@ $cols[] = chr(65 + $i);
                 ->groupEnd()
                 ->orGroupStart()
                     ->where('OrdenCompra.ID_OrdenCompra IS NOT NULL')
-                    ->whereIn('OrdenCompra.Estado', [Status::Espera_Programacion, Status::Programada, Status::Por_Pagar])
+                    ->whereIn('OrdenCompra.Estado', [Status::Espera_Programacion, Status::Programada])
                 ->groupEnd()
             ->groupEnd();
         }
