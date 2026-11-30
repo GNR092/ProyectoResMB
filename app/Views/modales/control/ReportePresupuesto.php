@@ -2559,7 +2559,7 @@ $iconUrl = base_url("icons/icons.svg?v=$version");
                                 <td class="px-2 py-2 text-center" x-text="p.FechaComprobante || '—'"></td>
                                 <td class="px-2 py-2 text-center">
                                     <span class="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wide whitespace-nowrap"
-                                          :class="(p.EstadoOC ? p.EstadoOC : p.Estado) === 'Por Pagar' ? 'bg-amber-100 text-amber-800' : (p.EstadoOC ? p.EstadoOC : p.Estado) === 'Programada' ? 'bg-sky-100 text-sky-800' : (p.EstadoOC ? p.EstadoOC : p.Estado) === 'Espera_Programacion' ? 'bg-indigo-100 text-indigo-800' : p.Estado === 'Aprobada' ? 'bg-green-100 text-green-800' : p.Estado === 'En revision' ? 'bg-orange-100 text-orange-800' : 'bg-gray-100 text-gray-600'"
+                                          :class="(p.EstadoOC ? p.EstadoOC : p.Estado) === 'Por Pagar' ? 'bg-amber-100 text-amber-800' : (p.EstadoOC ? p.EstadoOC : p.Estado) === 'Programada' ? 'bg-sky-100 text-sky-800' : (p.EstadoOC ? p.EstadoOC : p.Estado) === 'Espera_Programacion' ? 'bg-indigo-100 text-indigo-800' : p.Estado === 'Aprobada' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-600'"
                                           x-text="p.EstadoOC ? p.EstadoOC : p.Estado"></span>
                                 </td>
                                 <td class="px-2 py-2 text-center" x-text="p.FormaPago"></td>

@@ -3482,8 +3482,8 @@ $cols[] = chr(65 + $i);
     /**
      * Reporte de pagos pendientes.
      *
-     * Incluye requisiciones en 'En revision' / 'Aprobada' sin OC, y requisiciones
-     * con OC en 'Espera_Programacion', 'Programada' o 'Por Pagar'.
+     * Incluye requisiciones en 'Aprobada' sin OC, y requisiciones
+     * con OC en 'Espera_Programacion' o 'Programada'.
      * Calcula por fila la FechaMasReciente (máximo de todas las fechas de la
      * requisición/OC) que se usa como fecha de corte al exportar.
      */
@@ -3534,7 +3534,7 @@ $cols[] = chr(65 + $i);
         } else {
             $query->groupStart()
                 ->groupStart()
-                    ->whereIn('Solicitud.Estado', [Status::En_Revision, Status::Aprobada])
+                    ->where('Solicitud.Estado', Status::Aprobada)
                     ->where('OrdenCompra.ID_OrdenCompra IS NULL')
                 ->groupEnd()
                 ->orGroupStart()
