@@ -1280,32 +1280,15 @@ $cols[] = chr(65 + $i);
                     $pdf->SetTextColor(0, 0, 0);
                     $pdf->SetDrawColor(220);
 
-                    $idxRazon = array_search('Razon Social', $headers);
-                    $idxPorPagar = array_search('Importe Por Pagar', $headers);
-                    $idxExcedido = $hayExcedidos ? array_search('Importe Excedido', $headers) : false;
-
-                    $subtotalCells = array_fill(0, $nCols, '');
-                    if ($idxRazon !== false) {
-                        $subtotalCells[$idxRazon] = 'Subtotal ' . $proveedorAnteriorNombre;
-                    }
-                    if ($idxPorPagar !== false) {
-                        $subtotalCells[$idxPorPagar] = '$' . number_format($subtotalPorPagar, 2);
-                    }
-                    if ($hayExcedidos && $idxExcedido !== false) {
-                        $subtotalCells[$idxExcedido] = '$' . number_format($subtotalExcedido, 2);
-                    }
-
-                    $alignsSub = [];
-                    for ($i = 0; $i < $nCols; $i++) {
-                        $align = ($i === 0 || $i >= $nCols - 2) ? 'C' : 'L';
-                        if ($i >= 4 && $i <= 10) {
-                            $align = 'R';
-                        }
-                        $alignsSub[$i] = $align;
+                    $totalW = array_sum($colW);
+                    $textoSubtotal = 'SUBTOTAL ' . $proveedorAnteriorNombre
+                        . '   Por pagar: $' . number_format($subtotalPorPagar, 2);
+                    if ($hayExcedidos) {
+                        $textoSubtotal .= '   Excedido: $' . number_format($subtotalExcedido, 2);
                     }
 
                     $pdf->SetX(8);
-                    $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $subtotalCells), $alignsSub, $lineH, true);
+                    $pdf->Cell($totalW, $lineH, $this->_iso($textoSubtotal), 1, 1, 'L', false);
                     $pdf->SetFont('Arial', '', 8);
                     $subtotalPorPagar = 0;
                     $subtotalExcedido = 0;
@@ -1381,32 +1364,15 @@ $cols[] = chr(65 + $i);
                 $pdf->SetTextColor(0, 0, 0);
                 $pdf->SetDrawColor(220);
 
-                $idxRazon = array_search('Razon Social', $headers);
-                $idxPorPagar = array_search('Importe Por Pagar', $headers);
-                $idxExcedido = $hayExcedidos ? array_search('Importe Excedido', $headers) : false;
-
-                $subtotalCells = array_fill(0, $nCols, '');
-                if ($idxRazon !== false) {
-                    $subtotalCells[$idxRazon] = 'SUBTOTAL ' . $proveedorAnteriorNombre;
-                }
-                if ($idxPorPagar !== false) {
-                    $subtotalCells[$idxPorPagar] = '$' . number_format($subtotalPorPagar, 2);
-                }
-                if ($hayExcedidos && $idxExcedido !== false) {
-                    $subtotalCells[$idxExcedido] = '$' . number_format($subtotalExcedido, 2);
-                }
-
-                $alignsSub = [];
-                for ($i = 0; $i < $nCols; $i++) {
-                    $align = ($i === 0 || $i >= $nCols - 2) ? 'C' : 'L';
-                    if ($i >= 4 && $i <= 10) {
-                        $align = 'R';
-                    }
-                    $alignsSub[$i] = $align;
+                $totalW = array_sum($colW);
+                $textoSubtotal = 'SUBTOTAL ' . $proveedorAnteriorNombre
+                    . '   Por pagar: $' . number_format($subtotalPorPagar, 2);
+                if ($hayExcedidos) {
+                    $textoSubtotal .= '   Excedido: $' . number_format($subtotalExcedido, 2);
                 }
 
                 $pdf->SetX(8);
-                $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $subtotalCells), $alignsSub, $lineH, true);
+                $pdf->Cell($totalW, $lineH, $this->_iso($textoSubtotal), 1, 1, 'L', false);
                 $pdf->SetFont('Arial', '', 8);
             }
 
