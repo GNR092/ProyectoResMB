@@ -1272,21 +1272,40 @@ $cols[] = chr(65 + $i);
                 
                 // Subtotal cuando cambia proveedor (modo detallado)
                 if ($esDetallado && $currentProveedor !== null && $proveedorId !== $currentProveedor) {
+                    if ($pdf->GetY() + $lineH > $pdf->getPageBreakTrigger()) {
+                        $pdf->AddPage();
+                        $drawHeader($pdf);
+                    }
                     $pdf->SetFont('Arial', 'B', 8);
                     $pdf->SetTextColor(0, 0, 0);
-                    $sy = $pdf->GetY();
-                    $x = 8;
-                    $c = 0;
-                    $pdf->SetXY($x, $sy);
-                    $pdf->MultiCell($colW[$c++], $lineH, $this->_iso('Subtotal ' . $proveedorAnteriorNombre), 1, 'L', false);
-                    // Solo subtotales en columnas de importe
-                    $totalPorPagarW = 0;
-                    $totalExcedidoW = 0;
-                    // No dibujar celdas vacías, solo el texto "Subtotal..."
-                    // Para simplicidad, una fila completa con el label
-                    $totalW = array_sum($colW);
+                    $pdf->SetDrawColor(220);
+
+                    $idxRazon = array_search('Razon Social', $headers);
+                    $idxPorPagar = array_search('Importe Por Pagar', $headers);
+                    $idxExcedido = $hayExcedidos ? array_search('Importe Excedido', $headers) : false;
+
+                    $subtotalCells = array_fill(0, $nCols, '');
+                    if ($idxRazon !== false) {
+                        $subtotalCells[$idxRazon] = 'Subtotal ' . $proveedorAnteriorNombre;
+                    }
+                    if ($idxPorPagar !== false) {
+                        $subtotalCells[$idxPorPagar] = '$' . number_format($subtotalPorPagar, 2);
+                    }
+                    if ($hayExcedidos && $idxExcedido !== false) {
+                        $subtotalCells[$idxExcedido] = '$' . number_format($subtotalExcedido, 2);
+                    }
+
+                    $alignsSub = [];
+                    for ($i = 0; $i < $nCols; $i++) {
+                        $align = ($i === 0 || $i >= $nCols - 2) ? 'C' : 'L';
+                        if ($i >= 4 && $i <= 10) {
+                            $align = 'R';
+                        }
+                        $alignsSub[$i] = $align;
+                    }
+
                     $pdf->SetX(8);
-                    $pdf->Cell($totalW, $lineH, $this->_iso('Subtotal ' . $proveedorAnteriorNombre), 1, 0, 'L', false);
+                    $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $subtotalCells), $alignsSub, $lineH, true);
                     $pdf->SetFont('Arial', '', 8);
                     $subtotalPorPagar = 0;
                     $subtotalExcedido = 0;
@@ -1354,15 +1373,41 @@ $cols[] = chr(65 + $i);
 
             // --- Último subtotal (modo detallado) + Footer Total General ---
             if ($esDetallado && $currentProveedor !== null) {
-                $totalW = array_sum($colW);
                 if ($pdf->GetY() + $lineH > $pdf->getPageBreakTrigger()) {
                     $pdf->AddPage();
                     $this->_dibujarCabeceraOscura($pdf, $colW, $headers, $lineH);
                 }
                 $pdf->SetFont('Arial', 'B', 8);
                 $pdf->SetTextColor(0, 0, 0);
+                $pdf->SetDrawColor(220);
+
+                $idxRazon = array_search('Razon Social', $headers);
+                $idxPorPagar = array_search('Importe Por Pagar', $headers);
+                $idxExcedido = $hayExcedidos ? array_search('Importe Excedido', $headers) : false;
+
+                $subtotalCells = array_fill(0, $nCols, '');
+                if ($idxRazon !== false) {
+                    $subtotalCells[$idxRazon] = 'SUBTOTAL ' . $proveedorAnteriorNombre;
+                }
+                if ($idxPorPagar !== false) {
+                    $subtotalCells[$idxPorPagar] = '$' . number_format($subtotalPorPagar, 2);
+                }
+                if ($hayExcedidos && $idxExcedido !== false) {
+                    $subtotalCells[$idxExcedido] = '$' . number_format($subtotalExcedido, 2);
+                }
+
+                $alignsSub = [];
+                for ($i = 0; $i < $nCols; $i++) {
+                    $align = ($i === 0 || $i >= $nCols - 2) ? 'C' : 'L';
+                    if ($i >= 4 && $i <= 10) {
+                        $align = 'R';
+                    }
+                    $alignsSub[$i] = $align;
+                }
+
                 $pdf->SetX(8);
-                    $pdf->Cell($totalW, $lineH, $this->_iso('SUBTOTAL ' . $proveedorAnteriorNombre), 1, 1, 'L', false);
+                $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $subtotalCells), $alignsSub, $lineH, true);
+                $pdf->SetFont('Arial', '', 8);
             }
 
             // --- Calcular totales ---
