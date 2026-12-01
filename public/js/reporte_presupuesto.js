@@ -129,6 +129,7 @@ function registrarComponenteReportePresupuesto() {
             filtrosFormaPagoPagosPend: [],
             filtrosTipoPagosPend: [],
             filtrosEstadoPagosPend: [],
+            agruparPorDepartamento: false,
             currentPagePagosPend: 1,
             rowsPerPagePagosPend: 15,
             choicesRazonPagosPend: null,
@@ -344,6 +345,7 @@ function registrarComponenteReportePresupuesto() {
                 this.filtrosFormaPagoPagosPend = [];
                 this.filtrosTipoPagosPend = [];
                 this.filtrosEstadoPagosPend = [];
+                this.agruparPorDepartamento = false;
                 this.currentPagePagosPend = 1;
                 this.modalFechaCorteAbierto = false;
                 this.modalFechaCorteGlobalAbierto = false;
@@ -1886,6 +1888,7 @@ function registrarComponenteReportePresupuesto() {
                 this.filtrosFormaPagoPagosPend = [];
                 this.filtrosTipoPagosPend = [];
                 this.filtrosEstadoPagosPend = [];
+                this.agruparPorDepartamento = false;
                 this.currentPagePagosPend = 1;
             },
 
@@ -2042,14 +2045,39 @@ function registrarComponenteReportePresupuesto() {
                 return arr;
             },
 
+            get pagosPendientesGlobalAgrupadoPorDepartamento() {
+                const fuente = Array.isArray(this.pagosPendientesFiltradas) ? this.pagosPendientesFiltradas : [];
+                const corte = this.fechaCorteGlobal || null;
+                const map = new Map();
+                for (const r of fuente) {
+                    if (corte && r.FechaMasReciente && String(r.FechaMasReciente) > corte) continue;
+                    const prov = (r.Proveedor || '—').trim() || '—';
+                    const razon = (r.RazonSocial || '—').trim() || '—';
+                    const complejo = (r.Complejo || '—').trim() || '—';
+                    const dpto = (r.Departamento || '—').trim() || '—';
+                    const key = `${dpto}||${prov}||${razon}||${complejo}`;
+                    let g = map.get(key);
+                    if (!g) {
+                        g = { Proveedor: prov, RazonSocial: razon, Complejo: complejo, Departamento: dpto, Total: 0 };
+                        map.set(key, g);
+                    }
+                    g.Total += parseFloat(r.TotalRequisicion) || 0;
+                }
+                const arr = [...map.values()].map(g => ({ ...g, Total: Math.round(g.Total * 100) / 100 }));
+                arr.sort((a, b) => a.Departamento.localeCompare(b.Departamento) || a.Proveedor.localeCompare(b.Proveedor) || a.RazonSocial.localeCompare(b.RazonSocial) || a.Complejo.localeCompare(b.Complejo));
+                return arr;
+            },
+
             async confirmarExportacionPagosPendientesGlobal() {
                 if (!this.fechaCorteGlobal) {
                     alert('Selecciona una fecha de corte.');
                     return;
                 }
                 const corte = this.fechaCorteGlobal;
-                // pagosPendientesGlobalAgrupado ya filtra por corte via getter
-                const datos = this.pagosPendientesGlobalAgrupado;
+                // Los getters ya filtran por corte
+                const datos = this.agruparPorDepartamento
+                    ? this.pagosPendientesGlobalAgrupadoPorDepartamento
+                    : this.pagosPendientesGlobalAgrupado;
                 if (datos.length === 0) {
                     alert('No hay datos que entren dentro de la fecha de corte seleccionada.');
                     return;
@@ -2069,6 +2097,7 @@ function registrarComponenteReportePresupuesto() {
                     const payload = {
                         datos,
                         fechaCorte,
+                        agruparPor: this.agruparPorDepartamento ? 'departamento' : 'proveedor',
                         filtros: {
                             razonesSociales: (this.filtrosRazonPagosPend || []).join(', '),
                             complejos: (this.filtrosComplejoPagosPend || []).join(', '),
@@ -2111,6 +2140,7 @@ function registrarComponenteReportePresupuesto() {
                     const payload = {
                         datos,
                         fechaCorte,
+                        agruparPor: this.agruparPorDepartamento ? 'departamento' : 'proveedor',
                         filtros: {
                             razonesSociales: (this.filtrosRazonPagosPend || []).join(', '),
                             complejos: (this.filtrosComplejoPagosPend || []).join(', '),

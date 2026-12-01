@@ -3930,23 +3930,31 @@ $cols[] = chr(65 + $i);
     /**
      * Prepara las filas del reporte global de pagos pendientes.
      *
-     * Agrupa por proveedor (en orden de aparición), agrega una fila de
-     * subtotal al final de cada proveedor y calcula el total general
-     * sumando únicamente esos subtotales.
+     * Agrupa por proveedor (o por departamento cuando $agruparPor es
+     * 'departamento'), en orden de aparición, agrega una fila de subtotal
+     * al final de cada grupo y calcula el total general sumando únicamente
+     * esos subtotales.
      *
+     * @param string $agruparPor 'proveedor' (default) o 'departamento'
      * @return array{filas: array, total: float}
      */
-    private function _prepararPagosPendientesGlobal(array $datos): array
+    private function _prepararPagosPendientesGlobal(array $datos, string $agruparPor = 'proveedor'): array
     {
+        $porDepartamento = ($agruparPor === 'departamento');
+        $campoGrupo      = $porDepartamento ? 'Departamento' : 'Proveedor';
         $grupos = [];
 
         foreach ($datos as $item) {
             $proveedor = (string) ($item['Proveedor'] ?? '—');
             $total     = (float) ($item['Total'] ?? $item['TotalSumarizado'] ?? $item['total'] ?? 0);
-            $clave     = 'prov_' . $proveedor;
+            $etiqueta  = (string) ($item[$campoGrupo] ?? '—');
+            if ($porDepartamento) {
+                $etiqueta = trim($etiqueta) ?: '—';
+            }
+            $clave = 'grp_' . $etiqueta;
 
             if (!isset($grupos[$clave])) {
-                $grupos[$clave] = ['proveedor' => $proveedor, 'subtotal' => 0.0, 'filas' => []];
+                $grupos[$clave] = ['etiqueta' => $etiqueta, 'subtotal' => 0.0, 'filas' => []];
             }
 
             $grupos[$clave]['subtotal'] += $total;
@@ -3970,7 +3978,8 @@ $cols[] = chr(65 + $i);
             $subtotal = round($grupo['subtotal'], 2);
             $filas[]  = [
                 'esSubtotal' => true,
-                'Proveedor'  => $grupo['proveedor'],
+                'Etiqueta'   => $grupo['etiqueta'],
+                'Proveedor'  => $grupo['etiqueta'],
                 'Subtotal'   => $subtotal,
             ];
             $totalGeneral += $subtotal;
@@ -3988,6 +3997,8 @@ $cols[] = chr(65 + $i);
             $json = $this->request->getJSON(true);
             $datos = $json['datos'] ?? [];
             $fechaCorte = $json['fechaCorte'] ?? null;
+            $agruparPor = $json['agruparPor'] ?? 'proveedor';
+            $porDepartamento = ($agruparPor === 'departamento');
             $nombreEmpresa = $json['nombreEmpresa'] ?? 'Grupo MBM';
             $fechaHoy = date('d/m/Y H:i:s');
 
@@ -4010,9 +4021,11 @@ $cols[] = chr(65 + $i);
                 $sheet->getStyle('A4')->getFont()->setItalic(true)->setSize(10);
             }
 
-            $preparado = $this->_prepararPagosPendientesGlobal($datos);
+            $preparado = $this->_prepararPagosPendientesGlobal($datos, $agruparPor);
 
-            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
+            $headers = $porDepartamento
+                ? ['Razón Social', 'Complejo', 'Departamento', 'Proveedor', 'Total Sumarizado']
+                : ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
             $cols = [];
             for ($i = 0; $i < count($headers); $i++) {
                 $cols[] = $this->getColumnLetter($i);
@@ -4038,7 +4051,7 @@ $cols[] = chr(65 + $i);
             foreach ($preparado['filas'] as $v) {
                 if (!empty($v['esSubtotal'])) {
                     $sheet->mergeCells($cols[0] . $row . ':' . $cols[3] . $row);
-                    $sheet->setCellValue($cols[0] . $row, 'Subtotal del ' . $v['Proveedor']);
+                    $sheet->setCellValue($cols[0] . $row, 'Subtotal del ' . ($v['Etiqueta'] ?? $v['Proveedor'] ?? '—'));
                     $sheet->getStyle($cols[0] . $row . ':' . $cols[4] . $row)->applyFromArray([
                         'font'      => ['bold' => true],
                         'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E5E7EB']],
@@ -4051,11 +4064,12 @@ $cols[] = chr(65 + $i);
                     continue;
                 }
 
-                $sheet->setCellValue($cols[0] . $row, $v['Proveedor']);
-                $sheet->setCellValue($cols[1] . $row, $v['RazonSocial']);
-                $sheet->setCellValue($cols[2] . $row, $v['Complejo']);
-                $sheet->setCellValue($cols[3] . $row, $v['Departamento']);
-                $sheet->setCellValue($cols[4] . $row, $v['Total']);
+                $celdas = $porDepartamento
+                    ? [$v['RazonSocial'] ?? '', $v['Complejo'] ?? '', $v['Departamento'] ?? '', $v['Proveedor'] ?? '', $v['Total'] ?? 0]
+                    : [$v['Proveedor'] ?? '', $v['RazonSocial'] ?? '', $v['Complejo'] ?? '', $v['Departamento'] ?? '', $v['Total'] ?? 0];
+                foreach ($celdas as $i => $celda) {
+                    $sheet->setCellValue($cols[$i] . $row, $celda);
+                }
                 $sheet->getStyle($cols[4] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
                 $sheet->getStyle($cols[0] . $row . ':' . $cols[4] . $row)->applyFromArray($borderStyle);
                 $row++;
@@ -4090,6 +4104,8 @@ $cols[] = chr(65 + $i);
             $datos = $json['datos'] ?? [];
             $filtros = $json['filtros'] ?? [];
             $fechaCorte = $json['fechaCorte'] ?? null;
+            $agruparPor = $json['agruparPor'] ?? 'proveedor';
+            $porDepartamento = ($agruparPor === 'departamento');
             $nombreEmpresa = $json['nombreEmpresa'] ?? 'Grupo MBM';
             $fechaHoy = date('d/m/Y H:i:s');
 
@@ -4123,10 +4139,12 @@ $cols[] = chr(65 + $i);
             $pdf->Cell(0, 4, $this->_iso('Generado: ' . $fechaHoy), 0, 1, 'L');
             $pdf->Ln(2);
 
-            $preparado = $this->_prepararPagosPendientesGlobal($datos);
+            $preparado = $this->_prepararPagosPendientesGlobal($datos, $agruparPor);
 
-            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
-            $baseW   = [55, 55, 45, 45, 60];
+            $headers = $porDepartamento
+                ? ['Razón Social', 'Complejo', 'Departamento', 'Proveedor', 'Total Sumarizado']
+                : ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
+            $baseW = $porDepartamento ? [55, 45, 45, 55, 60] : [55, 55, 45, 45, 60];
             $usableW = $pdf->GetPageWidth() - 16;
             $scale   = $usableW / array_sum($baseW);
             $colW    = array_map(fn($w) => round($w * $scale, 2), $baseW);
@@ -4145,14 +4163,22 @@ $cols[] = chr(65 + $i);
                 $total      = $esSubtotal ? (float) $item['Subtotal'] : (float) $item['Total'];
 
                 $cells = $esSubtotal
-                    ? ['Subtotal del ' . $item['Proveedor'], '', '', '', '$' . number_format($total, 2)]
-                    : [
-                        $item['Proveedor'],
-                        $item['RazonSocial'],
-                        $item['Complejo'],
-                        $item['Departamento'],
-                        '$' . number_format($total, 2),
-                    ];
+                    ? ['Subtotal del ' . ($item['Etiqueta'] ?? $item['Proveedor'] ?? '—'), '', '', '', '$' . number_format($total, 2)]
+                    : ($porDepartamento
+                        ? [
+                            $item['RazonSocial'],
+                            $item['Complejo'],
+                            $item['Departamento'],
+                            $item['Proveedor'],
+                            '$' . number_format($total, 2),
+                        ]
+                        : [
+                            $item['Proveedor'],
+                            $item['RazonSocial'],
+                            $item['Complejo'],
+                            $item['Departamento'],
+                            '$' . number_format($total, 2),
+                        ]);
 
                 if ($esSubtotal) {
                     $pdf->SetFont('Arial', 'B', 7);

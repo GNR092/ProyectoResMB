@@ -2489,7 +2489,13 @@ $iconUrl = base_url("icons/icons.svg?v=$version");
                     </div>
 
                     <div class="flex flex-col gap-1">
-                        <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Departamento</label>
+                        <div class="flex items-center justify-between gap-2">
+                            <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Departamento</label>
+                            <label class="flex items-center gap-1 text-[10px] font-bold text-slate-500 uppercase tracking-wide cursor-pointer">
+                                <input type="checkbox" x-model="agruparPorDepartamento" class="accent-blue-600 h-4 w-4">
+                                Agrupar
+                            </label>
+                        </div>
                         <select x-ref="choicesDeptosPagosPend" multiple>
                             <template x-for="dp in opcionesDeptosPagosPend" :key="'dp-' + dp"><option :value="dp" x-text="dp"></option></template>
                         </select>
@@ -2648,8 +2654,11 @@ $iconUrl = base_url("icons/icons.svg?v=$version");
                             <h3 class="text-lg font-bold text-slate-800">Fecha de Corte - Global</h3>
                             <button @click="cerrarModalFechaCorteGlobal()" class="text-gray-500 hover:text-gray-700 text-xl leading-none">&times;</button>
                         </div>
-                        <p class="text-xs text-gray-600 mb-4">
+                        <p class="text-xs text-gray-600 mb-4" x-show="!agruparPorDepartamento">
                             Se exportará el reporte global agrupado por <strong>Proveedor, Razón Social y Complejo</strong> con el total sumarizado. Solo se incluirán requisiciones con fecha más reciente ≤ fecha de corte.
+                        </p>
+                        <p class="text-xs text-gray-600 mb-4" x-show="agruparPorDepartamento">
+                            Se exportará el reporte global agrupado por <strong>Departamento</strong>, con subtotales por departamento y el detalle por Razón Social, Complejo y Proveedor. Solo se incluirán requisiciones con fecha más reciente ≤ fecha de corte.
                         </p>
                         <div class="flex flex-col gap-1 mb-6">
                             <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Fecha de corte</label>
