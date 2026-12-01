@@ -2028,16 +2028,17 @@ function registrarComponenteReportePresupuesto() {
                     const prov = (r.Proveedor || '—').trim() || '—';
                     const razon = (r.RazonSocial || '—').trim() || '—';
                     const complejo = (r.Complejo || '—').trim() || '—';
-                    const key = `${prov}||${razon}||${complejo}`;
+                    const dpto = (r.Departamento || '—').trim() || '—';
+                    const key = `${prov}||${razon}||${complejo}||${dpto}`;
                     let g = map.get(key);
                     if (!g) {
-                        g = { Proveedor: prov, RazonSocial: razon, Complejo: complejo, Total: 0 };
+                        g = { Proveedor: prov, RazonSocial: razon, Complejo: complejo, Departamento: dpto, Total: 0 };
                         map.set(key, g);
                     }
                     g.Total += parseFloat(r.TotalRequisicion) || 0;
                 }
                 const arr = [...map.values()].map(g => ({ ...g, Total: Math.round(g.Total * 100) / 100 }));
-                arr.sort((a, b) => a.Proveedor.localeCompare(b.Proveedor) || a.RazonSocial.localeCompare(b.RazonSocial) || a.Complejo.localeCompare(b.Complejo));
+                arr.sort((a, b) => a.Proveedor.localeCompare(b.Proveedor) || a.RazonSocial.localeCompare(b.RazonSocial) || a.Complejo.localeCompare(b.Complejo) || a.Departamento.localeCompare(b.Departamento));
                 return arr;
             },
 

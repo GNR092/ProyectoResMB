@@ -672,8 +672,9 @@ class Api extends ResourceController
         try {
             $db = \Config\Database::connect();
 
-            // Consultamos órdenes que sean a CRÉDITO (1) y que NO estén pagadas totalmente.
-            // Incluimos tanto 'Espera_Programacion' como 'Por Pagar' para el reporte de vencimientos global.
+            // Consultamos órdenes a CRÉDITO (1) pendientes de pago.
+            // Solo se incluyen 'Espera_Programacion' y 'Programada': las OC en
+            // 'Por Pagar', 'En Proceso de Pago' o 'Pagada' quedan fuera.
             $data = $db->table('OrdenCompra')
                 ->select([
                     'Solicitud.ID_Solicitud',
@@ -711,7 +712,7 @@ class Api extends ResourceController
                 ->join('UnidadOperativa', 'UnidadOperativa.ID_UnidadOperativa = Solicitud.ID_UnidadOperativa', 'left')
                 ->join('Razon_Social', 'Razon_Social.ID_RazonSocial = Solicitud.ID_RazonSocial', 'left')
                 ->where('Solicitud.MetodoPago', '1')
-                ->where('OrdenCompra.Estado !=', 'Pagada')
+                ->whereIn('OrdenCompra.Estado', [Status::Espera_Programacion, Status::Programada])
                 ->orderBy('Solicitud.ID_Solicitud', 'DESC')
                 ->get()
                 ->getResultArray();

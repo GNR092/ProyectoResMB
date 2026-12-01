@@ -3928,6 +3928,58 @@ $cols[] = chr(65 + $i);
     }
 
     /**
+     * Prepara las filas del reporte global de pagos pendientes.
+     *
+     * Agrupa por proveedor (en orden de aparición), agrega una fila de
+     * subtotal al final de cada proveedor y calcula el total general
+     * sumando únicamente esos subtotales.
+     *
+     * @return array{filas: array, total: float}
+     */
+    private function _prepararPagosPendientesGlobal(array $datos): array
+    {
+        $grupos = [];
+
+        foreach ($datos as $item) {
+            $proveedor = (string) ($item['Proveedor'] ?? '—');
+            $total     = (float) ($item['Total'] ?? $item['TotalSumarizado'] ?? $item['total'] ?? 0);
+            $clave     = 'prov_' . $proveedor;
+
+            if (!isset($grupos[$clave])) {
+                $grupos[$clave] = ['proveedor' => $proveedor, 'subtotal' => 0.0, 'filas' => []];
+            }
+
+            $grupos[$clave]['subtotal'] += $total;
+            $grupos[$clave]['filas'][] = [
+                'Proveedor'    => $proveedor,
+                'RazonSocial'  => $item['RazonSocial'] ?? 'N/A',
+                'Complejo'     => $item['Complejo'] ?? 'N/A',
+                'Departamento' => $item['Departamento'] ?? '—',
+                'Total'        => $total,
+            ];
+        }
+
+        $filas        = [];
+        $totalGeneral = 0.0;
+
+        foreach ($grupos as $grupo) {
+            foreach ($grupo['filas'] as $fila) {
+                $filas[] = $fila;
+            }
+
+            $subtotal = round($grupo['subtotal'], 2);
+            $filas[]  = [
+                'esSubtotal' => true,
+                'Proveedor'  => $grupo['proveedor'],
+                'Subtotal'   => $subtotal,
+            ];
+            $totalGeneral += $subtotal;
+        }
+
+        return ['filas' => $filas, 'total' => round($totalGeneral, 2)];
+    }
+
+    /**
      * Exporta a Excel el reporte global agrupado de pagos pendientes.
      */
     public function exportarPagosPendientesGlobalJson()
@@ -3958,7 +4010,9 @@ $cols[] = chr(65 + $i);
                 $sheet->getStyle('A4')->getFont()->setItalic(true)->setSize(10);
             }
 
-            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Total Sumarizado'];
+            $preparado = $this->_prepararPagosPendientesGlobal($datos);
+
+            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
             $cols = [];
             for ($i = 0; $i < count($headers); $i++) {
                 $cols[] = $this->getColumnLetter($i);
@@ -3981,25 +4035,38 @@ $cols[] = chr(65 + $i);
             }
 
             $row = $headerRow + 1;
-            $totalGeneral = 0;
-            foreach ($datos as $v) {
-                $total = (float) ($v['Total'] ?? $v['TotalSumarizado'] ?? $v['total'] ?? 0);
-                $totalGeneral += $total;
-                $sheet->setCellValue($cols[0] . $row, $v['Proveedor'] ?? '—');
-                $sheet->setCellValue($cols[1] . $row, $v['RazonSocial'] ?? '');
-                $sheet->setCellValue($cols[2] . $row, $v['Complejo'] ?? '');
-                $sheet->setCellValue($cols[3] . $row, $total);
-                $sheet->getStyle($cols[3] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
-                $sheet->getStyle($cols[0] . $row . ':' . $cols[3] . $row)->applyFromArray($borderStyle);
+            foreach ($preparado['filas'] as $v) {
+                if (!empty($v['esSubtotal'])) {
+                    $sheet->mergeCells($cols[0] . $row . ':' . $cols[3] . $row);
+                    $sheet->setCellValue($cols[0] . $row, 'Subtotal del ' . $v['Proveedor']);
+                    $sheet->getStyle($cols[0] . $row . ':' . $cols[4] . $row)->applyFromArray([
+                        'font'      => ['bold' => true],
+                        'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'E5E7EB']],
+                        'alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT],
+                        'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'E5E7EB']]],
+                    ]);
+                    $sheet->setCellValue($cols[4] . $row, $v['Subtotal']);
+                    $sheet->getStyle($cols[4] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
+                    $row++;
+                    continue;
+                }
+
+                $sheet->setCellValue($cols[0] . $row, $v['Proveedor']);
+                $sheet->setCellValue($cols[1] . $row, $v['RazonSocial']);
+                $sheet->setCellValue($cols[2] . $row, $v['Complejo']);
+                $sheet->setCellValue($cols[3] . $row, $v['Departamento']);
+                $sheet->setCellValue($cols[4] . $row, $v['Total']);
+                $sheet->getStyle($cols[4] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
+                $sheet->getStyle($cols[0] . $row . ':' . $cols[4] . $row)->applyFromArray($borderStyle);
                 $row++;
             }
 
-            $sheet->setCellValue($cols[2] . ($row + 1), 'TOTAL GENERAL');
-            $sheet->getStyle($cols[2] . ($row + 1))->getFont()->setBold(true);
-            $sheet->getStyle($cols[2] . ($row + 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->setCellValue($cols[3] . ($row + 1), $totalGeneral);
+            $sheet->setCellValue($cols[3] . ($row + 1), 'TOTAL GENERAL');
             $sheet->getStyle($cols[3] . ($row + 1))->getFont()->setBold(true);
-            $sheet->getStyle($cols[3] . ($row + 1))->getNumberFormat()->setFormatCode('$#,##0.00');
+            $sheet->getStyle($cols[3] . ($row + 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->setCellValue($cols[4] . ($row + 1), $preparado['total']);
+            $sheet->getStyle($cols[4] . ($row + 1))->getFont()->setBold(true);
+            $sheet->getStyle($cols[4] . ($row + 1))->getNumberFormat()->setFormatCode('$#,##0.00');
 
             $writer = new Xlsx($spreadsheet);
             $this->response->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -4056,8 +4123,10 @@ $cols[] = chr(65 + $i);
             $pdf->Cell(0, 4, $this->_iso('Generado: ' . $fechaHoy), 0, 1, 'L');
             $pdf->Ln(2);
 
-            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Total Sumarizado'];
-            $baseW   = [70, 70, 60, 60];
+            $preparado = $this->_prepararPagosPendientesGlobal($datos);
+
+            $headers = ['Proveedor', 'Razón Social', 'Complejo', 'Departamento', 'Total Sumarizado'];
+            $baseW   = [55, 55, 45, 45, 60];
             $usableW = $pdf->GetPageWidth() - 16;
             $scale   = $usableW / array_sum($baseW);
             $colW    = array_map(fn($w) => round($w * $scale, 2), $baseW);
@@ -4070,33 +4139,53 @@ $cols[] = chr(65 + $i);
             $pdf->SetFont('Arial', '', 7);
             $pdf->SetTextColor(0, 0, 0);
             $pdf->SetDrawColor(229, 231, 235);
-            $totalGeneral = 0;
 
-            foreach ($datos as $item) {
-                $total = (float) ($item['Total'] ?? $item['TotalSumarizado'] ?? $item['total'] ?? 0);
-                $totalGeneral += $total;
-                $cells = [
-                    $item['Proveedor'] ?? '—',
-                    $item['RazonSocial'] ?? 'N/A',
-                    $item['Complejo'] ?? 'N/A',
-                    '$' . number_format($total, 2),
-                ];
+            foreach ($preparado['filas'] as $item) {
+                $esSubtotal = !empty($item['esSubtotal']);
+                $total      = $esSubtotal ? (float) $item['Subtotal'] : (float) $item['Total'];
+
+                $cells = $esSubtotal
+                    ? ['Subtotal del ' . $item['Proveedor'], '', '', '', '$' . number_format($total, 2)]
+                    : [
+                        $item['Proveedor'],
+                        $item['RazonSocial'],
+                        $item['Complejo'],
+                        $item['Departamento'],
+                        '$' . number_format($total, 2),
+                    ];
+
+                if ($esSubtotal) {
+                    $pdf->SetFont('Arial', 'B', 7);
+                    $pdf->SetFillColor(229, 231, 235);
+                    $pdf->SetTextColor(30, 30, 30);
+                } else {
+                    $pdf->SetFont('Arial', '', 7);
+                    $pdf->SetTextColor(0, 0, 0);
+                }
+                $pdf->SetDrawColor(229, 231, 235);
+
                 $lineCounts = [];
                 foreach ($cells as $i => $c) $lineCounts[$i] = $pdf->NbLines($colW[$i], $this->_iso($c));
                 $h = max($lineCounts) * $lineH;
                 if ($pdf->GetY() + $h > $pdf->getPageBreakTrigger()) {
                     $pdf->AddPage();
                     $this->_dibujarCabeceraOscura($pdf, $colW, $headers, $lineH);
-                    $pdf->SetFont('Arial', '', 7);
-                    $pdf->SetTextColor(0, 0, 0);
+                    if ($esSubtotal) {
+                        $pdf->SetFont('Arial', 'B', 7);
+                        $pdf->SetFillColor(229, 231, 235);
+                        $pdf->SetTextColor(30, 30, 30);
+                    } else {
+                        $pdf->SetFont('Arial', '', 7);
+                        $pdf->SetTextColor(0, 0, 0);
+                    }
                     $pdf->SetDrawColor(229, 231, 235);
                 }
-                $aligns = ['L','L','L','R'];
+                $aligns = ['L', 'L', 'L', 'L', 'R'];
                 $pdf->SetX(8);
-                $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $cells), $aligns, $lineH, false);
+                $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $cells), $aligns, $lineH, $esSubtotal);
             }
 
-            $this->_dibujarTotalGeneral($pdf, $colW, 'TOTAL GLOBAL: $' . number_format($totalGeneral, 2));
+            $this->_dibujarTotalGeneral($pdf, $colW, 'TOTAL GLOBAL: $' . number_format($preparado['total'], 2));
 
             $this->response->setHeader('Content-Type', 'application/pdf');
             $pdf->Output('D', 'pagos_pendientes_global_' . date('Ymd') . '.pdf');
