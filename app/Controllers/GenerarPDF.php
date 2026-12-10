@@ -266,7 +266,7 @@ class GenerarPDF extends BaseController
     private function _generarCabecera(PDF $pdf, array $solicitud)
     {
         $titulo = in_array($solicitud['Tipo'], [0, 1])
-            ? 'REQUISICIÓN DE COMPRA'
+            ? 'REQUISICIÓN DE COTIZACIÓN'
             : 'SOLICITUD DE SERVICIOS Y SUMINISTROS DE INSUMOS';
 
         $pdf->AddPage();
