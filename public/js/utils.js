@@ -482,7 +482,7 @@ function getStatusText(status) {
     case 'Espera_Programacion':
       return 'En espera de programación de pago'
     case 'Por Pagar':
-      return 'En espera de factura'
+      return 'Pagado - Factura pendiente'
     default:
       return status
   }

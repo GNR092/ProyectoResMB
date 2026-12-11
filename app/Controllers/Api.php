@@ -3674,9 +3674,25 @@ class Api extends ResourceController
             // 1. Parámetros de Filtro
             $fecha = $this->request->getGet('fecha');
             $porMes = $this->request->getGet('por_mes');
-            $estadoFiltro = $this->request->getGet('estado');
+            $estadoFiltro = trim((string) $this->request->getGet('estado'));
             $dptoRaw = $this->request->getGet('dpto');
             $vista = $this->request->getGet('vista');
+            $tipo = $this->request->getGet('tipo');
+            $folio = $this->request->getGet('folio');
+            $proveedoresRaw = $this->request->getGet('proveedores');
+            $razonesRaw = $this->request->getGet('razones_sociales');
+
+            $normalizarLista = static function ($valor): array {
+                if (empty($valor)) {
+                    return [];
+                }
+                $items = is_array($valor) ? $valor : explode(',', (string) $valor);
+                $items = array_map('trim', $items);
+                return array_values(array_filter($items, static fn ($v) => $v !== ''));
+            };
+
+            $proveedores = $normalizarLista($proveedoresRaw);
+            $razones = $normalizarLista($razonesRaw);
 
             // 2. Seguridad de Sesión
             $sessionDeptoFull = session('departamento_usuario') ?? '';
@@ -3686,22 +3702,47 @@ class Api extends ResourceController
             $db = \Config\Database::connect();
             $solicitudModel = new SolicitudModel();
 
-            // 3. Consulta Principal (Incluye el Total de Cotización como MontoOficial)
+            // 3. Resolver proveedores a IDs (misma semántica que la lista).
+            $proveedorIds = [];
+            if ($proveedores !== []) {
+                $ids = array_values(array_filter(array_map('intval', $proveedores), fn ($v) => $v > 0));
+                $nombres = array_values(array_filter($proveedores, fn ($v) => !is_numeric($v)));
+
+                if ($nombres !== []) {
+                    $filas = $db->table('Proveedor')
+                        ->select('ID_Proveedor')
+                        ->whereIn('RazonSocial', $nombres)
+                        ->get()
+                        ->getResultArray();
+                    $ids = array_merge($ids, array_map('intval', array_column($filas, 'ID_Proveedor')));
+                }
+
+                $proveedorIds = array_values(array_unique($ids));
+            }
+
+            // 4. Consulta principal: sin JOIN a Cotizacion/OrdenCompra para no duplicar filas.
             $builder = $solicitudModel
-                ->select('Solicitud.*, Departamentos.Nombre as DepartamentoNombre, Places.Nombre_Corto as PlaceNombre, Razon_Social.Nombre as EmpresaNombre, Proveedor.RazonSocial as ProveedorNombre, Cotizacion.Total as MontoOficial')
+                ->select('Solicitud.*, Departamentos.Nombre as DepartamentoNombre, Places.Nombre_Corto as PlaceNombre, Razon_Social.Nombre as EmpresaNombre, Proveedor.RazonSocial as ProveedorNombre')
                 ->join('Departamentos', 'Departamentos.ID_Dpto = Solicitud.ID_Dpto', 'left')
                 ->join('Places', 'Places.ID_Place = Departamentos.ID_Place', 'left')
                 ->join('Razon_Social', 'Razon_Social.ID_RazonSocial = Solicitud.ID_RazonSocial', 'left')
-                ->join('Proveedor', 'Proveedor.ID_Proveedor = Solicitud.ID_Proveedor', 'left')
-                ->join('Cotizacion', 'Cotizacion.ID_Solicitud = Solicitud.ID_Solicitud', 'left');
+                ->join('Proveedor', 'Proveedor.ID_Proveedor = Solicitud.ID_Proveedor', 'left');
 
-            // Lógica de Vistas (Declinadas vs Principal)
-            $declined_statuses = [Status::Dept_Rechazada, Status::Rechazada, 'Cancelada'];
+            // Vistas: declinadas vs principal (misma lógica que la lista).
+            $declinedStatuses = [Status::Dept_Rechazada, Status::Rechazada, 'Cancelada'];
+            $excludedStatuses = array_merge($declinedStatuses, [Status::Aprobacion_pendiente]);
+
             if ($vista === 'declinadas') {
-                $builder->whereIn('Solicitud.Estado', $declined_statuses);
+                $builder->whereIn('Solicitud.Estado', $declinedStatuses);
             } else {
-                // Si no se pide explícitamente una declinada, las excluimos junto con las pendientes
-                $builder->whereNotIn('Solicitud.Estado', array_merge($declined_statuses, [Status::Aprobacion_pendiente]));
+                $exclusions = $excludedStatuses;
+                if ($estadoFiltro !== '') {
+                    // Si se filtra por un estado excluido, hay que permitirlo.
+                    $exclusions = array_values(array_diff($exclusions, [$estadoFiltro]));
+                }
+                if ($exclusions !== []) {
+                    $builder->whereNotIn('Solicitud.Estado', $exclusions);
+                }
             }
 
             // Filtro Multi-Departamento
@@ -3714,14 +3755,43 @@ class Api extends ResourceController
                     $parts = explode('|', $item);
                     if ($index === 0) {
                         $builder->where('Departamentos.Nombre', $parts[0]);
-                        if(isset($parts[1])) $builder->where('Places.Nombre_Corto', $parts[1]);
+                        if (isset($parts[1])) {
+                            $builder->where('Places.Nombre_Corto', $parts[1]);
+                        }
                     } else {
                         $builder->orGroupStart()->where('Departamentos.Nombre', $parts[0]);
-                        if(isset($parts[1])) $builder->where('Places.Nombre_Corto', $parts[1]);
+                        if (isset($parts[1])) {
+                            $builder->where('Places.Nombre_Corto', $parts[1]);
+                        }
                         $builder->groupEnd();
                     }
                 }
                 $builder->groupEnd();
+            }
+
+            // Filtros nuevos: tipo, folio, proveedores y razones sociales.
+            if (!empty($tipo)) {
+                if ($tipo === 'Producto') {
+                    $builder->whereIn('Solicitud.Tipo', [SolicitudTipo::Cotizacion, SolicitudTipo::NoCotizacion]);
+                } elseif ($tipo === 'Servicio') {
+                    $builder->where('Solicitud.Tipo', SolicitudTipo::Servicios);
+                }
+            }
+
+            if (!empty($folio)) {
+                $builder->like('Solicitud.No_Folio', $folio);
+            }
+
+            if ($proveedores !== []) {
+                if ($proveedorIds === []) {
+                    $builder->where('1 = 0', null, false);
+                } else {
+                    $builder->whereIn('Proveedor.ID_Proveedor', $proveedorIds);
+                }
+            }
+
+            if ($razones !== []) {
+                $builder->whereIn('Razon_Social.Nombre', $razones);
             }
 
             if ($fecha) {
@@ -3737,84 +3807,210 @@ class Api extends ResourceController
                 }
             }
 
-            $solicitudes = $builder->orderBy('Solicitud.ID_Solicitud', 'DESC')->findAll();
-            if (empty($solicitudes)) exit("No hay datos.");
+            // 5. Filtro de estado en SQL, sin JOIN de OrdenCompra para no duplicar filas.
+            $orderStatuses = [
+                Status::Espera_Programacion,
+                Status::Programada,
+                Status::Por_Pagar,
+                Status::Pagada,
+            ];
 
+            if ($estadoFiltro !== '') {
+                if (in_array($estadoFiltro, $orderStatuses, true)) {
+                    $ids = $db->table('OrdenCompra oc')
+                        ->select('c.ID_Solicitud')
+                        ->join('Cotizacion c', 'c.ID_Cotizacion = oc.ID_Cotizacion', 'inner')
+                        ->where('oc.Estado', $estadoFiltro)
+                        ->get()
+                        ->getResultArray();
+
+                    $builder->where('Solicitud.Estado', Status::Aprobada);
+                    if ($ids === []) {
+                        $builder->where('1 = 0', null, false);
+                    } else {
+                        $builder->whereIn('Solicitud.ID_Solicitud', array_column($ids, 'ID_Solicitud'));
+                    }
+                } elseif ($estadoFiltro === Status::Aprobada) {
+                    // Aprobada = sin OC con estado real (misma regla que la pantalla).
+                    $idsConOC = $db->table('OrdenCompra oc')
+                        ->select('c.ID_Solicitud')
+                        ->join('Cotizacion c', 'c.ID_Cotizacion = oc.ID_Cotizacion', 'inner')
+                        ->where('oc.Estado !=', '')
+                        ->get()
+                        ->getResultArray();
+
+                    $builder->where('Solicitud.Estado', Status::Aprobada);
+                    if ($idsConOC !== []) {
+                        $builder->whereNotIn('Solicitud.ID_Solicitud', array_column($idsConOC, 'ID_Solicitud'));
+                    }
+                } else {
+                    $builder->where('Solicitud.Estado', $estadoFiltro);
+                }
+            }
+
+            $solicitudes = $builder->orderBy('Solicitud.ID_Solicitud', 'DESC')->findAll();
             $solicitudIds = array_column($solicitudes, 'ID_Solicitud');
 
-            // 4. Carga de Productos y Servicios (Para Respaldo de Monto y Nombres)
-            $prodModel = new SolicitudProductModel();
-            $servModel = new SolicitudServiciosModel();
-            $productosRaw = $prodModel->whereIn('ID_Solicitud', $solicitudIds)->findAll();
-            $serviciosRaw = $servModel->whereIn('ID_Solicitud', $solicitudIds)->findAll();
+            // 6. Montos de cotización y estado de OC (una fila por requisición).
+            $montoCotizacionMap = [];
+            $estadosOCMap = [];
+
+            if ($solicitudIds !== []) {
+                $cotizacionesRaw = $db->table('Cotizacion')
+                    ->select('ID_Solicitud, Total')
+                    ->whereIn('ID_Solicitud', $solicitudIds)
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($cotizacionesRaw as $cot) {
+                    $idSol = $cot['ID_Solicitud'];
+                    $montoCotizacionMap[$idSol] = ($montoCotizacionMap[$idSol] ?? 0) + (float) $cot['Total'];
+                }
+
+                $ocQuery = $db->table('OrdenCompra oc')
+                    ->select('c.ID_Solicitud, oc.Estado, oc.ID_OrdenCompra')
+                    ->join('Cotizacion c', 'c.ID_Cotizacion = oc.ID_Cotizacion', 'inner')
+                    ->whereIn('c.ID_Solicitud', $solicitudIds)
+                    ->orderBy('oc.ID_OrdenCompra', 'ASC')
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($ocQuery as $row) {
+                    // El ID de OC más alto con estado real gana (regla determinista).
+                    if (!empty($row['Estado'])) {
+                        $estadosOCMap[$row['ID_Solicitud']] = $row['Estado'];
+                    }
+                }
+            }
+
+            // 7. Productos y servicios: conceptos, respaldo de monto y partidas.
+            $productosRaw = [];
+            $serviciosRaw = [];
+
+            if ($solicitudIds !== []) {
+                $prodModel = new SolicitudProductModel();
+                $servModel = new SolicitudServiciosModel();
+                $productosRaw = $prodModel->whereIn('ID_Solicitud', $solicitudIds)->findAll();
+                $serviciosRaw = $servModel->whereIn('ID_Solicitud', $solicitudIds)->findAll();
+            }
 
             $conceptosMap = [];
             $respaldoMap = [];
+            $partidaIdsPorSolicitud = [];
+
             foreach ($productosRaw as $p) {
-                $conceptosMap[$p['ID_Solicitud']][] = $p['Nombre'];
-                $respaldoMap[$p['ID_Solicitud']] = ($respaldoMap[$p['ID_Solicitud']] ?? 0) + (float)$p['Importe'];
+                $idSol = $p['ID_Solicitud'];
+                $conceptosMap[$idSol][] = $p['Nombre'];
+                $cantidad = (float) ($p['Cantidad'] ?? 1);
+                $respaldoMap[$idSol] = ($respaldoMap[$idSol] ?? 0) + ($cantidad * (float) $p['Importe']);
+
+                if (!empty($p['ID_GrupoPresupuestal'])) {
+                    $partidaIdsPorSolicitud[$idSol][(int) $p['ID_GrupoPresupuestal']] = true;
+                }
             }
+
             foreach ($serviciosRaw as $s) {
-                $conceptosMap[$s['ID_Solicitud']][] = $s['Nombre'];
-                $respaldoMap[$s['ID_Solicitud']] = ($respaldoMap[$s['ID_Solicitud']] ?? 0) + (float)$s['Importe'];
+                $idSol = $s['ID_Solicitud'];
+                $conceptosMap[$idSol][] = $s['Nombre'];
+                $respaldoMap[$idSol] = ($respaldoMap[$idSol] ?? 0) + (float) $s['Importe'];
+
+                if (!empty($s['ID_GrupoPresupuestal'])) {
+                    $partidaIdsPorSolicitud[$idSol][(int) $s['ID_GrupoPresupuestal']] = true;
+                }
             }
 
-            // 5. Estados de Orden de Compra
-            $estadosOCMap = [];
-            $ocQuery = $db->table('OrdenCompra oc')
-                ->select('c.ID_Solicitud, oc.Estado as EstadoOC')
-                ->join('Cotizacion c', 'c.ID_Cotizacion = oc.ID_Cotizacion', 'inner')
-                ->whereIn('c.ID_Solicitud', $solicitudIds)->get()->getResultArray();
-            foreach ($ocQuery as $row) { $estadosOCMap[$row['ID_Solicitud']] = $row['EstadoOC']; }
+            $grupoIds = [];
+            foreach ($partidaIdsPorSolicitud as $ids) {
+                foreach (array_keys($ids) as $idGrupo) {
+                    $grupoIds[$idGrupo] = true;
+                }
+            }
 
-            // 6. Generar Excel
+            $partidaNombres = [];
+            if ($grupoIds !== []) {
+                $grupos = $db->table('GrupoPresupuestal')
+                    ->select('ID_GrupoPresupuestal, Nombre')
+                    ->whereIn('ID_GrupoPresupuestal', array_keys($grupoIds))
+                    ->get()
+                    ->getResultArray();
+
+                foreach ($grupos as $g) {
+                    $partidaNombres[(int) $g['ID_GrupoPresupuestal']] = $g['Nombre'];
+                }
+            }
+
+            $partidasMap = [];
+            foreach ($partidaIdsPorSolicitud as $idSol => $ids) {
+                foreach (array_keys($ids) as $idGrupo) {
+                    if (isset($partidaNombres[$idGrupo])) {
+                        $partidasMap[$idSol][] = $partidaNombres[$idGrupo];
+                    }
+                }
+                if (isset($partidasMap[$idSol])) {
+                    $partidasMap[$idSol] = array_values(array_unique($partidasMap[$idSol]));
+                }
+            }
+
+            // 8. Generar Excel (siempre, aunque no haya datos).
             $spreadsheet = new Spreadsheet();
             $sheet = $spreadsheet->getActiveSheet();
 
-            // Estructura de Columnas (Folio a Costo)
-            $headers = ['Folio', 'Fecha', 'Razón Social', 'Sede', 'Departamento', 'Estado', 'M. Pago', 'Proveedor', 'Productos / Servicios', 'Costo'];
-            $sheet->fromArray($headers, NULL, 'A1');
+            $headers = ['Folio', 'Fecha', 'Razón Social', 'Sede', 'Departamento', 'Partida Presupuestal', 'Estado', 'M. Pago', 'Proveedor', 'Productos / Servicios', 'Costo'];
+            $sheet->fromArray($headers, null, 'A1');
 
             // Estilo: Gris Claro (FFD3D3D3)
-            $sheet->getStyle('A1:J1')->getFont()->setBold(true);
-            $sheet->getStyle('A1:J1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFD3D3D3');
-            $sheet->getStyle('A1:J1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle('A1:K1')->getFont()->setBold(true);
+            $sheet->getStyle('A1:K1')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFD3D3D3');
+            $sheet->getStyle('A1:K1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
             $row = 2;
             $montoFinalGlobal = 0;
 
             foreach ($solicitudes as $sol) {
                 $idSol = $sol['ID_Solicitud'];
-                $estadoFinal = $estadosOCMap[$idSol] ?? $sol['Estado'];
-
-                if ($estadoFiltro && $estadoFinal !== $estadoFiltro) continue;
 
                 // Mapeo Método Pago
                 $txtPago = 'N/A';
-                switch ((int)$sol['MetodoPago']) {
+                switch ((int) $sol['MetodoPago']) {
                     case MetodoPago::Efectivo: $txtPago = 'Contado'; break;
                     case MetodoPago::Credito:  $txtPago = 'Crédito'; break;
                     case MetodoPago::EnEspera: $txtPago = 'En Espera'; break;
                 }
 
-                // Lógica de Monto (Cotización > Suma de Items)
-                $montoFila = (float)($sol['MontoOficial'] ?? 0);
+                $estadoFinal = $sol['Estado'];
+                if ($sol['Estado'] === Status::Aprobada && isset($estadosOCMap[$idSol])) {
+                    $estadoFinal = $estadosOCMap[$idSol];
+                }
+
+                // Solo visual: el valor funcional sigue siendo "Por Pagar".
+                $estadoVisual = ($estadoFinal === Status::Por_Pagar)
+                    ? 'Pagado - Factura pendiente'
+                    : $estadoFinal;
+
+                // Monto: suma de cotizaciones; si no hay, respaldo por conceptos.
+                $montoFila = (float) ($montoCotizacionMap[$idSol] ?? 0);
                 if ($montoFila <= 0) {
-                    $montoFila = (float)($respaldoMap[$idSol] ?? 0);
+                    $montoFila = (float) ($respaldoMap[$idSol] ?? 0);
                 }
 
                 $txtConceptos = isset($conceptosMap[$idSol]) ? implode(', ', $conceptosMap[$idSol]) : 'N/A';
+                $txtPartidas = !empty($partidasMap[$idSol]) ? implode('; ', $partidasMap[$idSol]) : 'N/A';
 
-                $sheet->setCellValue('A' . $row, $sol['No_Folio']);
-                $sheet->setCellValue('B' . $row, $sol['Fecha']);
-                $sheet->setCellValue('C' . $row, $sol['EmpresaNombre'] ?? 'MB Signature Properties');
-                $sheet->setCellValue('D' . $row, $sol['PlaceNombre']);
-                $sheet->setCellValue('E' . $row, $sol['DepartamentoNombre']);
-                $sheet->setCellValue('F' . $row, $estadoFinal);
-                $sheet->setCellValue('G' . $row, $txtPago);
-                $sheet->setCellValue('H' . $row, $sol['ProveedorNombre'] ?? 'N/A');
-                $sheet->setCellValue('I' . $row, $txtConceptos);
-                $sheet->setCellValue('J' . $row, $montoFila);
+                $fechaTexto = $sol['Fecha'] instanceof \DateTimeInterface
+                    ? $sol['Fecha']->format('Y-m-d H:i:s')
+                    : (string) ($sol['Fecha'] ?? '');
+
+                $sheet->setCellValueExplicit('A' . $row, (string) ($sol['No_Folio'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('B' . $row, $fechaTexto, DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('C' . $row, (string) ($sol['EmpresaNombre'] ?? 'MB Signature Properties'), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('D' . $row, (string) ($sol['PlaceNombre'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('E' . $row, (string) ($sol['DepartamentoNombre'] ?? ''), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('F' . $row, (string) $txtPartidas, DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('G' . $row, (string) $estadoVisual, DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('H' . $row, (string) $txtPago, DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('I' . $row, (string) ($sol['ProveedorNombre'] ?? 'N/A'), DataType::TYPE_STRING);
+                $sheet->setCellValueExplicit('J' . $row, (string) $txtConceptos, DataType::TYPE_STRING);
+                $sheet->setCellValue('K' . $row, $montoFila);
 
                 $montoFinalGlobal += $montoFila;
                 $row++;
@@ -3822,11 +4018,17 @@ class Api extends ResourceController
 
             // Fila de Monto Final
             $row++;
-            $sheet->setCellValue('I' . $row, 'Monto Final');
-            $sheet->setCellValue('J' . $row, $montoFinalGlobal);
-            $sheet->getStyle('I' . $row . ':J' . $row)->getFont()->setBold(true);
+            $sheet->setCellValueExplicit('J' . $row, 'Monto Final', DataType::TYPE_STRING);
+            $sheet->setCellValue('K' . $row, $montoFinalGlobal);
+            $sheet->getStyle('J' . $row . ':K' . $row)->getFont()->setBold(true);
 
-            foreach (range('A', 'J') as $col) { $sheet->getColumnDimension($col)->setAutoSize(true); }
+            $sheet->getStyle('K2:K' . $row)
+                ->getNumberFormat()
+                ->setFormatCode('"$"#,##0.00');
+
+            foreach (range('A', 'K') as $col) {
+                $sheet->getColumnDimension($col)->setAutoSize(true);
+            }
 
             // Nombre con fecha actual
             $filename = "historial_requisiciones_" . date('d-m-Y') . ".xlsx";

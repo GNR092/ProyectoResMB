@@ -1762,25 +1762,33 @@ function exportarHistorialExcel() {
   const porMes = document.getElementById('filtrar-por-mes').checked
   const estado = document.getElementById('filtro-estado').value
   const tipo = document.getElementById('filtro-tipo-historial')?.value || ''
+  const folio = document.getElementById('filtro-folio')?.value || ''
 
   // Obtener valores de Choices.js
   const deptosSeleccionados = choicesDepartamento ? choicesDepartamento.getValue(true) : []
+  const proveedoresSeleccionados = choicesProveedor ? choicesProveedor.getValue(true) : []
+  const razonesSeleccionadas = choicesRazonSocial ? choicesRazonSocial.getValue(true) : []
 
   const params = new URLSearchParams()
   if (fecha) params.append('fecha', fecha)
   if (porMes) params.append('por_mes', '1')
   if (estado) params.append('estado', estado)
   if (tipo) params.append('tipo', tipo)
+  if (folio) params.append('folio', folio)
   if (deptosSeleccionados.length > 0) {
     params.append('dpto', deptosSeleccionados.join(','))
   }
+
+  // Se envían como arrays para no romper nombres que contengan comas.
+  proveedoresSeleccionados.forEach((p) => params.append('proveedores[]', p))
+  razonesSeleccionadas.forEach((r) => params.append('razones_sociales[]', r))
 
   // Añadir parámetro de vista declinada para el reporte Excel
   if (isVistaDeclinadas) {
     params.append('vista', 'declinadas')
   }
 
-  window.location.href = `api/historial/exportar?${params.toString()}`
+  window.location.href = `${BASE_URL}api/historial/exportar?${params.toString()}`
 }
 
 async function mostrarVer(idSolicitud) {

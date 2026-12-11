@@ -81,11 +81,11 @@
                     <option value="Aprobada">🟢 Aprobada</option>
                     <option value="Rechazada">🔴 Rechazada</option>
                     <option value="Cotizando">🔵 Cotizando</option>
-                    <option value="Aprobacion pendiente" id="filtro-pendiente-aprobacion" class="hidden">🟠 Aprobación Pendiente</option>
+                    <option value="Aprobacion Pendiente" id="filtro-pendiente-aprobacion" class="hidden">🟠 Aprobación Pendiente</option>
                     <option value="En revision">🔵 En revisión</option>
                     <option value="Espera_Programacion">🟠 Espera Programación</option>
                     <option value="Programada">🔵 Programada</option>
-                    <option value="Por Pagar">⚪ En espera de factura</option>
+                    <option value="Por Pagar">⚪ Pagado - Factura pendiente</option>
                     <option value="Pagada">🟢Pagada </option>
                 </select>
             </div>

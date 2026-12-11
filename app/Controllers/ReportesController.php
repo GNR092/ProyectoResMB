@@ -3594,14 +3594,51 @@ $cols[] = chr(65 + $i);
         // --- Costo estimado por solicitud sin cotización (renglones) ---
         $costos = array_fill_keys($ids, 0.0);
 
-        $rows = $productoModel->select('ID_Solicitud, Cantidad, Importe')->whereIn('ID_Solicitud', $ids)->findAll();
+        // Partidas presupuestales: viven por renglón, no en la cabecera de la solicitud.
+        $partidasIds = []; // [ID_Solicitud][ID_GrupoPresupuestal] => true
+
+        $rows = $productoModel->select('ID_Solicitud, Cantidad, Importe, ID_GrupoPresupuestal')->whereIn('ID_Solicitud', $ids)->findAll();
         foreach ($rows as $r) {
             $costos[$r['ID_Solicitud']] += (float) $r['Cantidad'] * (float) $r['Importe'];
+            if (!empty($r['ID_GrupoPresupuestal'])) {
+                $partidasIds[$r['ID_Solicitud']][(int) $r['ID_GrupoPresupuestal']] = true;
+            }
         }
 
-        $rows = $servicioModel->select('ID_Solicitud, Importe')->whereIn('ID_Solicitud', $ids)->findAll();
+        $rows = $servicioModel->select('ID_Solicitud, Importe, ID_GrupoPresupuestal')->whereIn('ID_Solicitud', $ids)->findAll();
         foreach ($rows as $r) {
             $costos[$r['ID_Solicitud']] += (float) $r['Importe'];
+            if (!empty($r['ID_GrupoPresupuestal'])) {
+                $partidasIds[$r['ID_Solicitud']][(int) $r['ID_GrupoPresupuestal']] = true;
+            }
+        }
+
+        // --- Nombres de las partidas presupuestales ---
+        $grupoIds = [];
+        foreach ($partidasIds as $mapaGrupos) {
+            $grupoIds += $mapaGrupos;
+        }
+
+        $nombresGrupo = [];
+        if (!empty($grupoIds)) {
+            $grupoModel = new GrupoPresupuestalModel();
+            $grupos = $grupoModel->select('ID_GrupoPresupuestal, Nombre')
+                ->whereIn('ID_GrupoPresupuestal', array_keys($grupoIds))
+                ->findAll();
+            foreach ($grupos as $g) {
+                $nombresGrupo[(int) $g['ID_GrupoPresupuestal']] = $g['Nombre'];
+            }
+        }
+
+        $partidasTexto = [];
+        foreach ($partidasIds as $sid => $mapaGrupos) {
+            $nombres = [];
+            foreach (array_keys($mapaGrupos) as $gid) {
+                if (isset($nombresGrupo[$gid])) {
+                    $nombres[] = $nombresGrupo[$gid];
+                }
+            }
+            $partidasTexto[$sid] = !empty($nombres) ? implode('; ', array_unique($nombres)) : 'N/A';
         }
 
         // --- Fecha de aprobación del jefe (bitácora) ---
@@ -3680,6 +3717,7 @@ $cols[] = chr(65 + $i);
                 'RazonSocial'         => $sol['RazonSocialNombre'] ?? 'N/A',
                 'Complejo'            => $sol['ComplejoNombre'] ?? 'N/A',
                 'Departamento'        => $sol['DepartamentoNombre'] ?? 'N/A',
+                'PartidaPresupuestal' => $partidasTexto[$sol['ID_Solicitud']] ?? 'N/A',
                 'Proveedor'           => $proveedorNombre,
                 'Usuario'             => $sol['UsuarioNombre'] ?? 'N/A',
                 'FechaSolicitud'      => $fechas['FechaSolicitud'],
@@ -3738,7 +3776,7 @@ $cols[] = chr(65 + $i);
                 $sheet->getStyle('A4')->getFont()->setItalic(true)->setSize(10);
             }
 
-            $headers = ['Folio', 'Razón Social', 'Complejo', 'Departamento', 'Proveedor', 'Usuario Solicitante', 'Fecha Solicitud', 'Fecha Aprob. Jefe', 'Fecha Aprob. Dirección', 'Fecha OC', 'Fecha Carga Comprobante', 'Fecha Comprobante', 'Estado', 'Forma de Pago', 'Total Requisición'];
+            $headers = ['Folio', 'Razón Social', 'Complejo', 'Departamento', 'Partida Presupuestal', 'Proveedor', 'Usuario Solicitante', 'Fecha Solicitud', 'Fecha Aprob. Jefe', 'Fecha Aprob. Dirección', 'Fecha OC', 'Fecha Carga Comprobante', 'Fecha Comprobante', 'Estado', 'Forma de Pago', 'Total Requisición'];
 
             $cols = [];
             for ($i = 0; $i < count($headers); $i++) {
@@ -3771,28 +3809,29 @@ $cols[] = chr(65 + $i);
                 $sheet->setCellValue($cols[1] . $row, $v['RazonSocial'] ?? '');
                 $sheet->setCellValue($cols[2] . $row, $v['Complejo'] ?? '');
                 $sheet->setCellValue($cols[3] . $row, $v['Departamento'] ?? '');
-                $sheet->setCellValue($cols[4] . $row, $v['Proveedor'] ?? '');
-                $sheet->setCellValue($cols[5] . $row, $v['Usuario'] ?? '');
-                $sheet->setCellValue($cols[6] . $row, $v['FechaSolicitud'] ?? '');
-                $sheet->setCellValue($cols[7] . $row, $v['FechaAprobacionJefe'] ?? '');
-                $sheet->setCellValue($cols[8] . $row, $v['FechaAprobacion'] ?? '');
-                $sheet->setCellValue($cols[9] . $row, $v['FechaOC'] ?? '');
-                $sheet->setCellValue($cols[10] . $row, $v['FechaPagoRealizado'] ?? '');
-                $sheet->setCellValue($cols[11] . $row, $v['FechaComprobante'] ?? '');
-                $sheet->setCellValue($cols[12] . $row, $v['Estado'] ?? '');
-                $sheet->setCellValue($cols[13] . $row, $v['FormaPago'] ?? '');
-                $sheet->setCellValue($cols[14] . $row, $total);
-                $sheet->getStyle($cols[14] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
-                $sheet->getStyle($cols[0] . $row . ':' . $cols[14] . $row)->applyFromArray($borderStyle);
+                $sheet->setCellValue($cols[4] . $row, $v['PartidaPresupuestal'] ?? 'N/A');
+                $sheet->setCellValue($cols[5] . $row, $v['Proveedor'] ?? '');
+                $sheet->setCellValue($cols[6] . $row, $v['Usuario'] ?? '');
+                $sheet->setCellValue($cols[7] . $row, $v['FechaSolicitud'] ?? '');
+                $sheet->setCellValue($cols[8] . $row, $v['FechaAprobacionJefe'] ?? '');
+                $sheet->setCellValue($cols[9] . $row, $v['FechaAprobacion'] ?? '');
+                $sheet->setCellValue($cols[10] . $row, $v['FechaOC'] ?? '');
+                $sheet->setCellValue($cols[11] . $row, $v['FechaPagoRealizado'] ?? '');
+                $sheet->setCellValue($cols[12] . $row, $v['FechaComprobante'] ?? '');
+                $sheet->setCellValue($cols[13] . $row, $v['Estado'] ?? '');
+                $sheet->setCellValue($cols[14] . $row, $v['FormaPago'] ?? '');
+                $sheet->setCellValue($cols[15] . $row, $total);
+                $sheet->getStyle($cols[15] . $row)->getNumberFormat()->setFormatCode('$#,##0.00');
+                $sheet->getStyle($cols[0] . $row . ':' . $cols[15] . $row)->applyFromArray($borderStyle);
                 $row++;
             }
 
-            $sheet->setCellValue($cols[13] . ($row + 1), 'TOTAL GENERAL');
-            $sheet->getStyle($cols[13] . ($row + 1))->getFont()->setBold(true);
-            $sheet->getStyle($cols[13] . ($row + 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->setCellValue($cols[14] . ($row + 1), $totalGeneral);
+            $sheet->setCellValue($cols[14] . ($row + 1), 'TOTAL GENERAL');
             $sheet->getStyle($cols[14] . ($row + 1))->getFont()->setBold(true);
-            $sheet->getStyle($cols[14] . ($row + 1))->getNumberFormat()->setFormatCode('$#,##0.00');
+            $sheet->getStyle($cols[14] . ($row + 1))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->setCellValue($cols[15] . ($row + 1), $totalGeneral);
+            $sheet->getStyle($cols[15] . ($row + 1))->getFont()->setBold(true);
+            $sheet->getStyle($cols[15] . ($row + 1))->getNumberFormat()->setFormatCode('$#,##0.00');
 
             $writer = new Xlsx($spreadsheet);
             $this->response->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -3865,8 +3904,8 @@ $cols[] = chr(65 + $i);
             $pdf->Cell(0, 4, $this->_iso('Generado: ' . $fechaHoy), 0, 1, 'L');
             $pdf->Ln(2);
 
-            $headers = ['Folio', 'Razón Social', 'Complejo', 'Departamento', 'Proveedor', 'Usuario', 'F. Solic.', 'F. Aprob. Jefe', 'F. Aprob. Dir.', 'F. OC', 'F. Carga Comprob.', 'F. Comprob.', 'Estado', 'Forma Pago', 'Total Req.'];
-            $baseColW = [12, 20, 14, 16, 18, 16, 13, 13, 13, 13, 13, 13, 14, 13, 18];
+            $headers = ['Folio', 'Razón Social', 'Complejo', 'Departamento', 'Partida', 'Proveedor', 'Usuario', 'F. Solic.', 'F. Aprob. Jefe', 'F. Aprob. Dir.', 'F. OC', 'F. Carga Comprob.', 'F. Comprob.', 'Estado', 'Forma Pago', 'Total Req.'];
+            $baseColW = [12, 20, 14, 16, 20, 18, 16, 13, 13, 13, 13, 13, 13, 14, 13, 18];
             $usableW = $pdf->GetPageWidth() - 16; // 8mm margen izq (SetX) + 8mm der, GetPageWidth() evita acceso a protected $w
             $scale   = $usableW / array_sum($baseColW);
             $colW    = array_map(fn($w) => round($w * $scale, 2), $baseColW);
@@ -3891,6 +3930,7 @@ $cols[] = chr(65 + $i);
                     $item['RazonSocial'] ?? 'N/A',
                     $item['Complejo'] ?? 'N/A',
                     $item['Departamento'] ?? 'N/A',
+                    $item['PartidaPresupuestal'] ?? 'N/A',
                     $item['Proveedor'] ?? '—',
                     $item['Usuario'] ?? 'N/A',
                     $item['FechaSolicitud'] ?? 'N/A',
@@ -3920,7 +3960,7 @@ $cols[] = chr(65 + $i);
 
                 $aligns = [];
                 foreach ($cells as $i => $v) {
-                    $aligns[$i] = ($i === 14) ? 'R' : 'L';
+                    $aligns[$i] = ($i === 15) ? 'R' : 'L';
                 }
                 $pdf->SetX(8);
                 $pdf->drawTableRow($colW, array_map(fn($v) => $this->_iso((string) $v), $cells), $aligns, $lineH, false);
