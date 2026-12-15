@@ -2767,30 +2767,6 @@ $iconUrl = base_url("icons/icons.svg?v=$version");
                             <template x-for="dp in opcionesDeptosPagosRealizados" :key="'dp-r-' + dp"><option :value="dp" x-text="dp"></option></template>
                         </select>
                     </div>
-
-                    <div class="flex flex-col gap-1">
-                        <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Usuario</label>
-                        <select x-ref="choicesUsuarioPagosRealizados" multiple>
-                            <template x-for="us in opcionesUsuariosPagosRealizados" :key="'us-r-' + us"><option :value="us" x-text="us"></option></template>
-                        </select>
-                    </div>
-
-                    <div class="flex flex-col gap-1">
-                        <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Forma de Pago</label>
-                        <select x-ref="choicesFormaPagoPagosRealizados" multiple>
-                            <option value="Contado">Contado</option>
-                            <option value="Crédito">Crédito</option>
-                            <option value="En Espera">En Espera</option>
-                        </select>
-                    </div>
-
-                    <div class="flex flex-col gap-1">
-                        <label class="text-[10px] font-bold text-slate-500 uppercase ml-1 tracking-wide">Tipo</label>
-                        <select x-ref="choicesTipoPagosRealizados" multiple>
-                            <option value="Producto">Producto</option>
-                            <option value="Servicio">Servicio</option>
-                        </select>
-                    </div>
                 </div>
 
                 <div class="flex justify-end mt-4">
